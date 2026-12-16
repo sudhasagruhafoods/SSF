@@ -571,6 +571,18 @@ export const useOrderStore = create<OrderStore>()(
           }
         }
 
+        // 3. Automated Customer Feedback Request upon Order Completion / Delivery
+        if (newStatus === 'delivered' && existing.order_status !== 'delivered') {
+          import('@/hooks/useReviewStore')
+            .then(({ useReviewStore }) => {
+              useReviewStore
+                .getState()
+                .triggerOrderFeedbackRequests(updatedOrder)
+                .catch((err) => console.warn('Automated feedback request trigger notice:', err));
+            })
+            .catch((err) => console.warn('Review store import notice:', err));
+        }
+
         return updatedOrder;
       },
 

@@ -1385,6 +1385,129 @@ export const EmailService = {
       fromEmail,
     });
   },
+
+  /**
+   * Generates responsive HTML email requesting customer product feedback after order completion
+   */
+  generateFeedbackRequestHtml(params: {
+    customerName: string;
+    orderNumber: string;
+    productName: string;
+    productImage?: string | null;
+    feedbackUrl: string;
+    expiryDate: string;
+    settings: StoreSettings;
+  }): string {
+    const brand = params.settings.businessName || 'Sudha Swagruha Foods';
+    const expiryFormatted = new Date(params.expiryDate).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rate Your Product - ${params.productName} - ${brand}</title>
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px 0; color: #1e293b;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06); border: 1px solid #e2e8f0;">
+    <div style="background: linear-gradient(135deg, #2F6B3B 0%, #1B4332 100%); padding: 28px 24px; text-align: center; color: #ffffff;">
+      <h1 style="margin: 0 0 6px 0; font-size: 24px; font-weight: 800;">🌿 ${brand}</h1>
+      <p style="margin: 0; font-size: 13px; color: #d1fae5;">We'd Love Your Feedback on Your Recent Order</p>
+    </div>
+
+    <div style="padding: 28px 24px;">
+      <p style="font-size: 16px; margin: 0 0 12px 0;">Hello <strong>${params.customerName}</strong>,</p>
+      <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 0 0 12px 0;">
+        Thank you for shopping with us! We hope you enjoy your purchase.
+      </p>
+      <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 22px 0;">
+        Please share your experience and help other customers make better purchasing decisions.
+      </p>
+
+      <!-- Purchased Product Card -->
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; display: flex; align-items: center; gap: 16px; margin-bottom: 24px;">
+        ${
+          params.productImage
+            ? `<img src="${params.productImage}" alt="${params.productName}" style="width: 84px; height: 84px; border-radius: 12px; object-fit: cover; border: 1px solid #e2e8f0; flex-shrink: 0;" />`
+            : ''
+        }
+        <div>
+          <p style="margin: 0 0 4px 0; font-size: 11px; font-weight: 700; color: #047857; text-transform: uppercase; letter-spacing: 0.6px;">
+            Order #${params.orderNumber} • Verified Purchase
+          </p>
+          <p style="margin: 0 0 6px 0; font-size: 17px; font-weight: 800; color: #0f172a;">
+            ${params.productName}
+          </p>
+          <p style="margin: 0; font-size: 16px; color: #f59e0b; letter-spacing: 2px;">★★★★★</p>
+        </div>
+      </div>
+
+      <!-- Primary CTA -->
+      <div style="text-align: center; margin: 28px 0 20px 0;">
+        <a href="${params.feedbackUrl}" style="display: inline-block; background-color: #2F6B3B; color: #ffffff; text-decoration: none; padding: 14px 34px; border-radius: 12px; font-weight: 700; font-size: 15px; box-shadow: 0 4px 12px rgba(47,107,59,0.3);">
+          ⭐ Rate Your Product
+        </a>
+      </div>
+
+      <p style="font-size: 12px; color: #64748b; text-align: center; margin: 16px 0 0 0;">
+        Or copy this secure link into your browser:<br/>
+        <a href="${params.feedbackUrl}" style="color: #047857; word-break: break-all;">${params.feedbackUrl}</a>
+      </p>
+      <p style="font-size: 11px; color: #94a3b8; text-align: center; margin: 10px 0 0 0;">
+        This personalized feedback link is valid until ${expiryFormatted}.
+      </p>
+    </div>
+
+    ${renderEmailBusinessFooter(params.settings)}
+  </div>
+</body>
+</html>
+    `;
+  },
+
+  /**
+   * Dispatches automated product feedback request email to customer
+   */
+  async sendFeedbackRequest(params: {
+    to: string;
+    customerName: string;
+    orderNumber: string;
+    productName: string;
+    productImage?: string | null;
+    feedbackUrl: string;
+    expiryDate: string;
+    settings: StoreSettings;
+  }): Promise<EmailSendResult> {
+    if (!isValidEmail(params.to)) {
+      return { success: false, message: 'Invalid customer email address' };
+    }
+
+    const brand = params.settings.businessName || 'Sudha Swagruha Foods';
+    const html = this.generateFeedbackRequestHtml(params);
+    const plainText =
+      `Thank you for shopping with us!\n\n` +
+      `We hope you enjoy your purchase of ${params.productName} (Order #${params.orderNumber}).\n\n` +
+      `Please share your experience and help other customers make better purchasing decisions.\n\n` +
+      `Rate your purchased product here: ${params.feedbackUrl}\n\n` +
+      `— ${brand}`;
+
+    const fromName = params.settings.smtp?.senderName || brand;
+    const fromEmail = params.settings.smtp?.senderEmail || 'info@sudhaswagruhafoods.com';
+
+    return this.dispatchEmail({
+      to: params.to,
+      subject: `Rate Your Product: ${params.productName} (Order #${params.orderNumber})`,
+      html,
+      text: plainText,
+      smtp: params.settings.smtp,
+      fromName,
+      fromEmail,
+    });
+  },
 };
 
 // Backwards compatibility wrappers

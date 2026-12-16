@@ -6,6 +6,7 @@ import { Search, SlidersHorizontal } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguageStore } from '@/hooks/useStore';
 import { useProductStore } from '@/hooks/useProductStore';
+import { useAllProductsPopularity } from '@/hooks/useProductPopularity';
 import { translations } from '@/i18n/translations';
 import { categories as defaultCategories } from '@/data/products';
 import { useCategoryStore } from '@/hooks/useCategoryStore';
@@ -14,6 +15,7 @@ import ProductCard from '@/components/ProductCard';
 export default function ProductsPage() {
   const { language } = useLanguageStore();
   const { products } = useProductStore();
+  const popularityMap = useAllProductsPopularity();
   const { getVisibleCustomerCategories } = useCategoryStore();
   const t = translations[language];
   const [search, setSearch] = useState('');
@@ -50,11 +52,23 @@ export default function ProductsPage() {
           (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         );
       case 'rating':
-        return [...result].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+        return [...result].sort(
+          (a, b) =>
+            (popularityMap[b.id]?.averageRating ?? 0) -
+              (popularityMap[a.id]?.averageRating ?? 0) ||
+            (popularityMap[b.id]?.popularityScore ?? 0) -
+              (popularityMap[a.id]?.popularityScore ?? 0)
+        );
+      case 'highly-ordered':
+        return [...result].sort(
+          (a, b) =>
+            (popularityMap[b.id]?.popularityScore ?? 0) -
+            (popularityMap[a.id]?.popularityScore ?? 0)
+        );
       default:
         return result;
     }
-  }, [search, selectedCategory, sortBy]);
+  }, [products, search, selectedCategory, sortBy, popularityMap]);
 
   return (
     <div className="page-enter min-h-screen bg-brand-cream">
@@ -99,7 +113,8 @@ export default function ProductsPage() {
               <option value="price-low">{t.products.sortPriceLow}</option>
               <option value="price-high">{t.products.sortPriceHigh}</option>
               <option value="newest">{t.products.sortNewest}</option>
-              <option value="rating">{t.products.sortPopular}</option>
+              <option value="rating">Top Rated</option>
+              <option value="highly-ordered">Highly Ordered</option>
             </select>
           </div>
         </div>

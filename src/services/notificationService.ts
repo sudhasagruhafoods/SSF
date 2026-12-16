@@ -7,6 +7,7 @@ import type { DbOrder, NotificationEvent, OrderRefundRecord, OrderItem, Customer
 import type { StoreSettings } from '@/hooks/useSettingsStore';
 import { EmailService } from './emailService';
 import { SmsService } from './smsService';
+import { supabase, isSupabaseConfigured } from './supabase';
 
 // In-memory deduplication cache: `${orderNumber}:${event}:${hash}` -> timestamp
 const deduplicationCache = new Map<string, number>();
@@ -441,6 +442,105 @@ export const NotificationService = {
     }
 
     return { emailSent, smsSent };
+  },
+
+  /**
+   * Dispatches automated post-order product feedback request across Email, SMS, and WhatsApp.
+   */
+  async notifyProductFeedbackRequest({
+    order,
+    productId,
+    productName,
+    productImage,
+    feedbackUrl,
+    expiryDate,
+    settings,
+  }: {
+    order: DbOrder;
+    productId: string;
+    productName: string;
+    productImage?: string | null;
+    feedbackUrl: string;
+    expiryDate: string;
+    settings: StoreSettings;
+  }): Promise<{
+    emailSent: boolean;
+    smsSent: boolean;
+    whatsappSent: boolean;
+    channelsSent: Array<'email' | 'sms' | 'whatsapp'>;
+  }> {
+    if (this.isDuplicateEvent(order.order_number, 'FEEDBACK_REQUEST', productId)) {
+      return { emailSent: false, smsSent: false, whatsappSent: false, channelsSent: [] };
+    }
+
+    let emailSent = false;
+    let smsSent = false;
+    let whatsappSent = false;
+    const channelsSent: Array<'email' | 'sms' | 'whatsapp'> = [];
+
+    // 1. Email Channel
+    if (order.customer_email) {
+      try {
+        const emailRes = await EmailService.sendFeedbackRequest({
+          to: order.customer_email,
+          customerName: order.customer_name || 'Valued Customer',
+          orderNumber: order.order_number,
+          productName,
+          productImage,
+          feedbackUrl,
+          expiryDate,
+          settings,
+        });
+        emailSent = emailRes.success;
+        if (emailSent) channelsSent.push('email');
+      } catch (err) {
+        console.warn('Feedback request email notice:', err);
+      }
+    }
+
+    // 2. SMS Channel (if enabled in Admin SMS settings)
+    try {
+      if (settings.sms?.enabled) {
+        const smsRes = await SmsService.sendOrderEventSms(
+          'FEEDBACK_REQUEST',
+          order,
+          {
+            productName,
+            feedbackUrl,
+          },
+          settings
+        );
+        smsSent = smsRes.success;
+        if (smsSent) channelsSent.push('sms');
+      }
+    } catch (err) {
+      console.warn('Feedback request SMS notice:', err);
+    }
+
+    // 3. WhatsApp Channel (via existing whatsapp-notification Supabase Edge Function if available)
+    const whatsappPhone = order.customer_whatsapp || order.customer_mobile;
+    if (whatsappPhone && isSupabaseConfigured()) {
+      try {
+        const brand = settings.businessName || 'Sudha Swagruha Foods';
+        const message =
+          `Thank you for shopping with ${brand}!\n\n` +
+          `We hope you enjoy your purchase of *${productName}* (Order #${order.order_number}).\n\n` +
+          `Please share your experience and help other customers make better purchasing decisions.\n\n` +
+          `Rate Your Product here: ${feedbackUrl}`;
+
+        const { data, error } = await supabase.functions.invoke('whatsapp-notification', {
+          body: { phone: whatsappPhone, message },
+        });
+        if (!error && data?.success) {
+          whatsappSent = true;
+          channelsSent.push('whatsapp');
+        }
+      } catch (err) {
+        console.warn('Feedback request WhatsApp notice:', err);
+      }
+    }
+
+    return { emailSent, smsSent, whatsappSent, channelsSent };
   },
 };
 

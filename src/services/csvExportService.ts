@@ -192,3 +192,81 @@ export function exportOrdersToCsv(orders: any[], filenamePrefix: string = 'SSF_O
   document.body.removeChild(downloadLink);
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Exports customer product reviews to an Excel-compatible UTF-8 BOM CSV file.
+ */
+export function exportReviewsToCsv(
+  reviews: Array<{
+    id: string;
+    productName: string;
+    productId: string;
+    customerName: string;
+    customerEmail?: string | null;
+    orderNumber?: string | null;
+    rating: number;
+    reviewTitle: string;
+    reviewDescription: string;
+    isVerifiedPurchase: boolean;
+    reviewStatus: string;
+    helpfulCount?: number;
+    isFlaggedSpam?: boolean;
+    moderationNote?: string | null;
+    moderatedBy?: string | null;
+    createdAt: string;
+  }>,
+  filenamePrefix: string = 'SSF_Customer_Reviews'
+): void {
+  const headers = [
+    'Review ID',
+    'Product ID',
+    'Product Name',
+    'Customer Name',
+    'Customer Email',
+    'Order ID',
+    'Star Rating',
+    'Review Title',
+    'Review Feedback',
+    'Verified Purchase',
+    'Status',
+    'Helpful Votes',
+    'Spam Flagged',
+    'Moderation Note',
+    'Moderated By',
+    'Review Date',
+  ];
+
+  const rows = (reviews || []).map((r) => [
+    r.id,
+    r.productId,
+    r.productName,
+    r.customerName,
+    r.customerEmail || '',
+    r.orderNumber || '',
+    r.rating,
+    r.reviewTitle,
+    r.reviewDescription,
+    r.isVerifiedPurchase ? 'Yes' : 'No',
+    r.reviewStatus.toUpperCase(),
+    r.helpfulCount ?? 0,
+    r.isFlaggedSpam ? 'Yes' : 'No',
+    r.moderationNote || '',
+    r.moderatedBy || '',
+    r.createdAt ? new Date(r.createdAt).toISOString().replace('T', ' ').slice(0, 19) : '',
+  ]);
+
+  const csvContent =
+    '\uFEFF' +
+    [headers.map(escapeCsvCell).join(','), ...rows.map((row) => row.map(escapeCsvCell).join(','))].join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+
+  const timestamp = new Date().toISOString().slice(0, 10);
+  const downloadLink = document.createElement('a');
+  downloadLink.href = url;
+  downloadLink.setAttribute('download', `${filenamePrefix}_${timestamp}.csv`);
+  document.body.appendChild(downloadLink);
+  downloadLink.click();
+  document.body.removeChild(downloadLink);
+  URL.revokeObjectURL(url);
+}

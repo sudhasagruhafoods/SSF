@@ -3,13 +3,16 @@
 // ============================================================
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingCart, Star, Zap } from 'lucide-react';
+import { ShoppingCart, Zap } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { useCartStore, useLanguageStore } from '@/hooks/useStore';
+import { useProductLiveMetrics } from '@/hooks/useProductPopularity';
 import { translations } from '@/i18n/translations';
 import type { Product } from '@/data/products';
 import AppImage from '@/components/common/AppImage';
+import { StarRatingDisplay } from '@/components/reviews/StarRating';
+import ProductBadges from '@/components/reviews/ProductBadges';
 
 interface ProductCardProps {
   product: Product;
@@ -20,6 +23,7 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const { addItem } = useCartStore();
   const { language } = useLanguageStore();
+  const { popularity, ratingSummary } = useProductLiveMetrics(product.id, product.slug);
   const t = translations[language];
 
   const selectedVariant = product.variants[selectedVariantIdx] || product.variants[0];
@@ -50,13 +54,7 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
     );
   };
 
-  const badgeConfig = {
-    new: { label: t.common.new, class: 'bg-blue-500' },
-    hot: { label: t.common.hot, class: 'badge-hot' },
-    bestseller: { label: t.common.bestSeller, class: 'badge-new' },
-  };
-
-  const badge = product.badge ? badgeConfig[product.badge] : null;
+  const dynamicBadges = popularity?.activeBadges || [];
 
   return (
     <motion.div
@@ -74,15 +72,9 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
             className="w-full h-52 object-cover transition-transform duration-500 hover:scale-105"
             containerClassName="w-full h-52"
           />
-          {/* Badges */}
-          <div className="absolute top-3 left-3 flex gap-2">
-            {badge && (
-              <span
-                className={`${badge.class} text-white text-xs font-bold px-2.5 py-1 rounded-full uppercase tracking-wide`}
-              >
-                {badge.label}
-              </span>
-            )}
+          {/* Dynamic Popularity Badges (Highly Ordered / Best Seller / Top Rated / New Arrival) */}
+          <div className="absolute top-3 left-3 right-3 flex flex-wrap gap-1.5">
+            <ProductBadges badges={dynamicBadges} maxVisible={2} size="sm" variant="overlay" />
             {product.is_demo && (
               <span className="bg-yellow-500 text-white text-xs font-medium px-2 py-0.5 rounded-full">
                 Demo
@@ -114,26 +106,15 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
             </p>
           )}
 
-          {/* Rating */}
-          {product.rating && (
-            <div className="flex items-center gap-1.5 mb-3">
-              <div className="flex items-center gap-0.5">
-                {[...Array(5)].map((_, i) => (
-                  <Star
-                    key={i}
-                    className={`w-3.5 h-3.5 ${
-                      i < Math.floor(product.rating!)
-                        ? 'text-yellow-400 fill-yellow-400'
-                        : 'text-gray-200 fill-gray-200'
-                    }`}
-                  />
-                ))}
-              </div>
-              <span className="text-xs text-gray-500">
-                {product.rating} ({product.reviewCount})
-              </span>
-            </div>
-          )}
+          {/* Dynamic Rating & Review Count (Approved Reviews Only) */}
+          <div className="mb-3 min-h-[20px]">
+            <StarRatingDisplay
+              rating={ratingSummary.averageRating}
+              reviewCount={ratingSummary.totalApprovedReviews}
+              size="sm"
+              emptyText="No reviews yet"
+            />
+          </div>
 
           {/* Weight Variants */}
           <div className="flex gap-1.5 flex-wrap mb-3">

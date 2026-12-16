@@ -6,6 +6,7 @@ import { ArrowRight, ShieldCheck, Leaf, Award, Truck } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguageStore } from '@/hooks/useStore';
 import { useProductStore } from '@/hooks/useProductStore';
+import { useAllProductsPopularity } from '@/hooks/useProductPopularity';
 import { translations } from '@/i18n/translations';
 import { categories } from '@/data/products';
 import ProductCard from '@/components/ProductCard';
@@ -22,11 +23,22 @@ const fadeUp = {
 export default function HomePage() {
   const { language } = useLanguageStore();
   const { products } = useProductStore();
+  const popularityMap = useAllProductsPopularity();
   const t = translations[language];
   const activeProducts = products.filter((p) => p.is_active);
-  const featuredProducts = activeProducts.filter((p) => p.badge).length > 0
-    ? activeProducts.filter((p) => p.badge).slice(0, 4)
-    : activeProducts.slice(0, 4);
+  const dynamicallyBadged = activeProducts.filter(
+    (p) => (popularityMap[p.id]?.activeBadges?.length || 0) > 0
+  );
+  const featuredProducts =
+    dynamicallyBadged.length > 0
+      ? dynamicallyBadged
+          .sort(
+            (a, b) =>
+              (popularityMap[b.id]?.popularityScore ?? 0) -
+              (popularityMap[a.id]?.popularityScore ?? 0)
+          )
+          .slice(0, 4)
+      : activeProducts.slice(0, 4);
 
   const trustBadges = [
     { icon: Leaf, label: '100% Natural', subLabel: 'No preservatives', color: 'text-green-600' },

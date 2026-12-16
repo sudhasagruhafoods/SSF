@@ -19,6 +19,7 @@ import OrderSuccessPage from '@/pages/OrderSuccessPage';
 import TrackOrderPage from '@/pages/TrackOrderPage';
 import AboutPage from '@/pages/AboutPage';
 import ContactPage from '@/pages/ContactPage';
+import FeedbackSubmissionPage from '@/pages/FeedbackSubmissionPage';
 import AdminPage from '@/pages/AdminPage';
 import AdminConsolePage from '@/pages/AdminConsolePage';
 
@@ -32,6 +33,8 @@ function ScrollToTop() {
 }
 
 import { useProductStore } from '@/hooks/useProductStore';
+import { useOrderStore } from '@/hooks/useOrderStore';
+import { useReviewStore } from '@/hooks/useReviewStore';
 import { useSettingsStore } from '@/hooks/useSettingsStore';
 import { useAboutStore } from '@/hooks/useAboutStore';
 import { useAdminAuthStore } from '@/hooks/useAdminAuthStore';
@@ -41,6 +44,8 @@ function AppLayout({ children }: { children: React.ReactNode }) {
   const isAdmin = pathname.startsWith('/admin') || pathname.startsWith('/admin-console');
   
   const { fetchProducts, fetchCatalogAndSettings, subscribeToCatalogAndSettings } = useProductStore();
+  const { fetchOrdersFromSupabase } = useOrderStore();
+  const { fetchReviewsAndFeedback, subscribeToReviewsRealtime } = useReviewStore();
   const { fetchSettings, subscribeToSettings } = useSettingsStore();
   const { fetchAboutContent, subscribeToAboutRealtime } = useAboutStore();
   const { fetchUsers, subscribeToUsersRealtime } = useAdminAuthStore();
@@ -49,18 +54,22 @@ function AppLayout({ children }: { children: React.ReactNode }) {
     // Initial fetch from cloud database
     fetchProducts();
     fetchCatalogAndSettings();
+    fetchOrdersFromSupabase();
+    fetchReviewsAndFeedback();
     fetchSettings();
     fetchAboutContent();
     fetchUsers();
 
     // Subscribe to live changes so customer storefront updates in real-time
     const unsubCatalog = subscribeToCatalogAndSettings();
+    const unsubReviews = subscribeToReviewsRealtime();
     const unsubSettings = subscribeToSettings();
     const unsubAbout = subscribeToAboutRealtime();
     const unsubUsers = subscribeToUsersRealtime();
 
     return () => {
       unsubCatalog();
+      unsubReviews();
       unsubSettings();
       unsubAbout();
       unsubUsers();
@@ -69,6 +78,9 @@ function AppLayout({ children }: { children: React.ReactNode }) {
     fetchProducts,
     fetchCatalogAndSettings,
     subscribeToCatalogAndSettings,
+    fetchOrdersFromSupabase,
+    fetchReviewsAndFeedback,
+    subscribeToReviewsRealtime,
     fetchSettings,
     subscribeToSettings,
     fetchAboutContent,
@@ -107,6 +119,8 @@ function AppRoutes() {
         <Route path="/about" element={<AboutPage />} />
         <Route path="/about-us" element={<AboutPage />} />
         <Route path="/contact" element={<ContactPage />} />
+        <Route path="/feedback/:token" element={<FeedbackSubmissionPage />} />
+        <Route path="/feedback" element={<FeedbackSubmissionPage />} />
         <Route path="/admin-console" element={<AdminConsolePage />} />
         <Route path="/admin" element={<AdminConsolePage />} />
         <Route path="/admin/*" element={<AdminConsolePage />} />

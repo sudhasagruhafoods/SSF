@@ -34,6 +34,8 @@ export type AdminCategory =
   | 'payments'
   | 'orders'
   | 'products'
+  | 'reviews'
+  | 'popularity'
   | 'categories'
   | 'inventory'
   | 'customers'
@@ -79,7 +81,7 @@ export const ROLE_DEFINITIONS: Record<AdminRole, RolePermissions> = {
   ROOT_ADMIN: {
     name: 'Root / Super Admin',
     description: 'Full unrestricted access to all administration modules, user roles, orders, settings, website content, and business configurations.',
-    allowedCategories: ['dashboard', 'sales', 'payments', 'orders', 'products', 'categories', 'inventory', 'customers', 'users', 'promotions', 'website', 'settings', 'reconciliation'],
+    allowedCategories: ['dashboard', 'sales', 'payments', 'orders', 'products', 'reviews', 'popularity', 'categories', 'inventory', 'customers', 'users', 'promotions', 'website', 'settings', 'reconciliation'],
     canManageUsers: true,
     canManageRoles: true,
     canConfigureSettings: true,
@@ -160,7 +162,7 @@ export const ROLE_DEFINITIONS: Record<AdminRole, RolePermissions> = {
   PRODUCT_MANAGER: {
     name: 'Product Manager',
     description: 'Authorized to create & edit catalog products, manage categories, hierarchy, and stock levels.',
-    allowedCategories: ['products', 'categories', 'inventory'],
+    allowedCategories: ['products', 'reviews', 'popularity', 'categories', 'inventory'],
     canManageUsers: false,
     canManageRoles: false,
     canConfigureSettings: false,

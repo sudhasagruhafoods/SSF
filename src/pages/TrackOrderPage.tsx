@@ -3,7 +3,7 @@
 // Implements Requirements 2, 3, 11, 12, 17
 // ============================================================
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -34,9 +34,11 @@ import {
   Printer,
   FileText,
   X,
+  Star,
 } from 'lucide-react';
 import { useLanguageStore } from '@/hooks/useStore';
 import { useOrderStore } from '@/hooks/useOrderStore';
+import { useReviewStore } from '@/hooks/useReviewStore';
 import { useSettingsStore } from '@/hooks/useSettingsStore';
 import { translations } from '@/i18n/translations';
 import { orderService, supabase, isSupabaseConfigured, normalizeOrderTracking } from '@/services/supabase';
@@ -72,8 +74,10 @@ const STATUS_INDEX: Record<string, number> = {
 
 export default function TrackOrderPage() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { language } = useLanguageStore();
   const { orders, requestOrderCancellation } = useOrderStore();
+  const { feedbackRequests, reviews, triggerOrderFeedbackRequests } = useReviewStore();
   const { settings } = useSettingsStore();
   const t = translations[language];
 
@@ -1010,6 +1014,99 @@ export default function TrackOrderPage() {
                     );
                   })}
                 </div>
+
+                {/* Delivered Order: Rate Your Purchased Products CTA */}
+                {activeOrder.order_status === 'delivered' &&
+                  activeOrder.payment_status !== 'failed' &&
+                  activeOrder.payment_status !== 'refunded' && (
+                    <div className="mt-5 p-4 rounded-2xl bg-gradient-to-r from-emerald-50 to-amber-50/70 border border-emerald-200 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <Star className="w-5 h-5 text-amber-500 fill-amber-400" />
+                          <div>
+                            <h4 className="font-bold text-gray-900 text-sm">
+                              Enjoyed Your Order? Rate Your Products!
+                            </h4>
+                            <p className="text-xs text-gray-600">
+                              Your feedback helps other customers choose the best homemade delicacies.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {Array.from(
+                          new Map(
+                            activeOrder.items
+                              .filter((it) => it.status !== 'cancelled' && it.status !== 'removed')
+                              .map((it) => [it.product_id, it])
+                          ).values()
+                        ).map((item) => {
+                          const existingReview = reviews.find(
+                            (r) =>
+                              r.orderNumber?.toUpperCase() === activeOrder.order_number.toUpperCase() &&
+                              (r.productId === item.product_id || r.productSlug === item.product_id)
+                          );
+                          const existingReq = feedbackRequests.find(
+                            (req) =>
+                              req.orderNumber.toUpperCase() === activeOrder.order_number.toUpperCase() &&
+                              (req.productId === item.product_id || req.productSlug === item.product_id)
+                          );
+
+                          if (existingReview) {
+                            return (
+                              <span
+                                key={item.product_id}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-semibold"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Reviewed: {item.product_name_en} ({existingReview.rating}★)
+                              </span>
+                            );
+                          }
+
+                          return (
+                            <button
+                              key={item.product_id}
+                              type="button"
+                              onClick={async () => {
+                                if (existingReq) {
+                                  navigate(`/feedback/${existingReq.uniqueToken}`);
+                                  return;
+                                }
+                                const res = await triggerOrderFeedbackRequests(activeOrder, {
+                                  forceResend: false,
+                                });
+                                const match =
+                                  res.generated.find(
+                                    (g) =>
+                                      g.productId === item.product_id ||
+                                      g.productSlug === item.product_id
+                                  ) ||
+                                  useReviewStore
+                                    .getState()
+                                    .feedbackRequests.find(
+                                      (req) =>
+                                        req.orderNumber.toUpperCase() ===
+                                          activeOrder.order_number.toUpperCase() &&
+                                        (req.productId === item.product_id ||
+                                          req.productSlug === item.product_id)
+                                    );
+                                if (match) {
+                                  navigate(`/feedback/${match.uniqueToken}`);
+                                } else {
+                                  toast.error('Unable to open feedback form for this product.');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-green hover:bg-brand-green-dark text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
+                              Rate {item.product_name_en}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                 {/* Financial Reconciliation Summary Breakdown with Authoritative Calculations (Requirements 2, 21) */}
                 {(() => {

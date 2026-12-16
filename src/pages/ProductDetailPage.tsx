@@ -11,10 +11,14 @@ import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { useCartStore, useLanguageStore } from '@/hooks/useStore';
 import { useProductStore } from '@/hooks/useProductStore';
+import { useProductLiveMetrics } from '@/hooks/useProductPopularity';
 import { translations } from '@/i18n/translations';
 import ProductCard from '@/components/ProductCard';
 import AppImage from '@/components/common/AppImage';
 import { calculateLinePrice } from '@/services/productPricingService';
+import { StarRatingDisplay } from '@/components/reviews/StarRating';
+import ProductBadges from '@/components/reviews/ProductBadges';
+import ProductReviewsSection from '@/components/reviews/ProductReviewsSection';
 
 export default function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -25,10 +29,11 @@ export default function ProductDetailPage() {
   const { addItem } = useCartStore();
 
   const product = products.find((p) => p.slug === slug || p.id === slug);
+  const { popularity, ratingSummary } = useProductLiveMetrics(product?.id || '', product?.slug);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [selectedImage, setSelectedImage] = useState(0);
-  const [activeTab, setActiveTab] = useState<'description' | 'ingredients' | 'reviews'>('description');
+  const [activeTab, setActiveTab] = useState<'description' | 'ingredients'>('description');
 
   if (!product) {
     return (
@@ -150,6 +155,11 @@ export default function ProductDetailPage() {
               </div>
             )}
 
+            {/* Dynamic Popularity Badges */}
+            {popularity && popularity.activeBadges.length > 0 && (
+              <ProductBadges badges={popularity.activeBadges} maxVisible={4} size="md" />
+            )}
+
             {/* Name */}
             <div>
               <h1 className="font-display text-3xl font-bold text-gray-900">
@@ -165,26 +175,19 @@ export default function ProductDetailPage() {
               )}
             </div>
 
-            {/* Rating */}
-            {product.rating && (
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-0.5">
-                  {[...Array(5)].map((_, i) => (
-                    <Star
-                      key={i}
-                      className={`w-5 h-5 ${
-                        i < Math.floor(product.rating!)
-                          ? 'text-yellow-400 fill-yellow-400'
-                          : 'text-gray-200 fill-gray-200'
-                      }`}
-                    />
-                  ))}
-                </div>
-                <span className="text-gray-600 text-sm font-medium">
-                  {product.rating} ({product.reviewCount} reviews)
-                </span>
-              </div>
-            )}
+            {/* Dynamic Rating Summary (Approved Reviews Only) */}
+            <a
+              href="#customer-reviews"
+              className="inline-flex items-center gap-2 hover:opacity-80 transition-opacity"
+            >
+              <StarRatingDisplay
+                rating={ratingSummary.averageRating}
+                reviewCount={ratingSummary.totalApprovedReviews}
+                size="md"
+                showLabel={ratingSummary.totalApprovedReviews > 0}
+                emptyText="No reviews yet — Be the first to review"
+              />
+            </a>
 
             {/* Price */}
             <div className="flex items-baseline gap-3">
@@ -361,20 +364,20 @@ export default function ProductDetailPage() {
           </motion.div>
         </div>
 
-        {/* ─── Tabs ─── */}
-        <div className="bg-white rounded-2xl shadow-card mb-12">
+        {/* ─── Product Description & Ingredients Tabs ─── */}
+        <div className="bg-white rounded-2xl shadow-card mb-8">
           <div className="flex border-b border-gray-100">
-            {(['description', 'ingredients', 'reviews'] as const).map((tab) => (
+            {(['description', 'ingredients'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`flex-1 py-4 text-sm font-semibold capitalize transition-colors border-b-2 ${
+                className={`flex-1 py-4 text-sm font-semibold capitalize transition-colors border-b-2 cursor-pointer ${
                   activeTab === tab
                     ? 'border-brand-green text-brand-green'
                     : 'border-transparent text-gray-500 hover:text-gray-700'
                 }`}
               >
-                {t.products[tab as 'description' | 'ingredients' | 'reviews']}
+                {t.products[tab as 'description' | 'ingredients']}
               </button>
             ))}
           </div>
@@ -392,14 +395,11 @@ export default function ProductDetailPage() {
                 </p>
               </div>
             )}
-            {activeTab === 'reviews' && (
-              <div className="text-center py-8 text-gray-400">
-                <Star className="w-12 h-12 mx-auto mb-3 text-gray-200" />
-                <p>{t.products.noReviews}</p>
-              </div>
-            )}
           </div>
         </div>
+
+        {/* ─── Customer Reviews & Ratings Section (Below Product Description) ─── */}
+        <ProductReviewsSection product={product} />
 
         {/* ─── Related Products ─── */}
         {related.length > 0 && (

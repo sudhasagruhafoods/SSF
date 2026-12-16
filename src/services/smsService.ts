@@ -85,6 +85,8 @@ export const SMS_TEMPLATES: Record<NotificationEvent, string> = {
     'We received Rs. {{paymentAmount}} for Order #{{orderNumber}}. Total Amount: Rs. {{totalAmount}}, Paid: Rs. {{totalPaid}}, Balance: Rs. {{balanceAmount}}. Please complete the remaining payment. - {{businessName}}',
   REFUND_PROCESSED:
     'A refund of Rs. {{refundAmount}} has been processed for Order #{{orderNumber}}. Refund Reference: {{refundReference}}. - {{businessName}}',
+  FEEDBACK_REQUEST:
+    'Thank you for shopping with {{businessName}}! We hope you enjoy {{productName}} (Order #{{orderNumber}}). Share your experience & Rate Your Product here: {{feedbackUrl}}',
 };
 
 // Internal in-memory log buffer for instantaneous UI access
@@ -160,6 +162,7 @@ export const SmsService = {
       FULLY_PAID: 'orderConfirmed',
       PARTIALLY_PAID: 'orderConfirmed',
       REFUND_PROCESSED: 'refundCompleted',
+      FEEDBACK_REQUEST: 'orderConfirmed',
     };
 
     const eventKey = eventMap[event];

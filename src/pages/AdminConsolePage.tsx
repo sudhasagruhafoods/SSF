@@ -50,10 +50,13 @@ import {
   Scale,
   RotateCcw,
   FolderTree,
+  Star,
+  Flame,
 } from 'lucide-react';
 import { useProductStore, type DiscountAnnouncement, type CouponItem } from '@/hooks/useProductStore';
 import { useAuthStore } from '@/hooks/useStore';
 import { useOrderStore } from '@/hooks/useOrderStore';
+import { useReviewStore } from '@/hooks/useReviewStore';
 import { useSettingsStore } from '@/hooks/useSettingsStore';
 import { useCategoryStore } from '@/hooks/useCategoryStore';
 import { roundToTwo } from '@/services/orderCalculationService';
@@ -80,6 +83,8 @@ import AdminCustomerAuthTab from '@/components/admin/AdminCustomerAuthTab';
 import { AdminReconciliationTab } from '@/components/admin/AdminReconciliationTab';
 import { AdminSalesTab } from '@/components/admin/AdminSalesTab';
 import { AdminDashboardTab } from '@/components/admin/AdminDashboardTab';
+import AdminReviewsTab from '@/components/admin/AdminReviewsTab';
+import AdminPopularityTab from '@/components/admin/AdminPopularityTab';
 import AppImage, { validateProductImageFile, normalizeImageUrl } from '@/components/common/AppImage';
 import { useAdminAuthStore, ROLE_DEFINITIONS, type AdminCategory, type AdminRole } from '@/hooks/useAdminAuthStore';
 import { categories, type Product, type ProductVariant, type MeasurementUnit, type PricingModel, type ProductStatus } from '@/data/products';
@@ -92,6 +97,8 @@ export type ActiveCategoryTab =
   | 'payments'
   | 'orders'
   | 'products'
+  | 'reviews'
+  | 'popularity'
   | 'categories'
   | 'inventory'
   | 'customers'
@@ -141,6 +148,11 @@ const IMAGE_PRESETS = [
 export default function AdminConsolePage() {
   const { isAdmin, userEmail, logout, setAdmin } = useAuthStore();
   const { orders } = useOrderStore();
+  const { reviews } = useReviewStore();
+  const pendingReviewsCount = useMemo(
+    () => reviews.filter((r) => r.reviewStatus === 'pending').length,
+    [reviews]
+  );
   const { settings } = useSettingsStore();
   const { categories: dynamicCategories } = useCategoryStore();
   const { currentUser, canAccess, users, login: rbacLogin } = useAdminAuthStore();
@@ -170,6 +182,7 @@ export default function AdminConsolePage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const [ordersSubMenuOpen, setOrdersSubMenuOpen] = useState<boolean>(true);
+  const [productsSubMenuOpen, setProductsSubMenuOpen] = useState<boolean>(true);
 
   // Customer Management Search & Modal State
   const [customerSearch, setCustomerSearch] = useState('');
@@ -347,7 +360,7 @@ export default function AdminConsolePage() {
     { id: 'sales', label: 'Sales & Financials', icon: IndianRupee },
     { id: 'reconciliation', label: 'Financial Audit', icon: Scale, roleRequired: 'ROOT_ADMIN' },
     { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: orders.length },
-    { id: 'products', label: 'Products', icon: Package, badge: products.length },
+    { id: 'products', label: 'Product Management', icon: Package, badge: products.length },
     { id: 'categories', label: 'Categories', icon: FolderTree },
     {
       id: 'inventory',
@@ -426,8 +439,11 @@ export default function AdminConsolePage() {
         <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
           {visibleCategories.map((cat) => {
             const Icon = cat.icon;
-            const isActive = activeTab === cat.id;
             const isOrders = cat.id === 'orders';
+            const isProducts = cat.id === 'products';
+            const isActive =
+              activeTab === cat.id ||
+              (isProducts && (activeTab === 'reviews' || activeTab === 'popularity'));
 
             return (
               <div key={cat.id} className="space-y-1">
@@ -436,6 +452,9 @@ export default function AdminConsolePage() {
                     setActiveTab(cat.id);
                     if (isOrders) {
                       setOrdersSubMenuOpen(!ordersSubMenuOpen);
+                    }
+                    if (isProducts) {
+                      setProductsSubMenuOpen(!productsSubMenuOpen);
                     }
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
@@ -468,9 +487,67 @@ export default function AdminConsolePage() {
                           }`}
                         />
                       )}
+                      {isProducts && (
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform ${
+                            productsSubMenuOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      )}
                     </div>
                   )}
                 </button>
+
+                {/* Sub-menu for Product Management */}
+                {isProducts && productsSubMenuOpen && !sidebarCollapsed && (
+                  <div className="ml-7 mt-1 space-y-0.5 border-l border-slate-800 pl-2">
+                    <button
+                      onClick={() => setActiveTab('products')}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                        activeTab === 'products'
+                          ? 'bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <span>All Products</span>
+                    </button>
+                    {canAccess('reviews') && (
+                      <button
+                        onClick={() => setActiveTab('reviews')}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                          activeTab === 'reviews'
+                            ? 'bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30'
+                            : 'text-amber-300 hover:text-amber-200 hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Star className="w-3 h-3 text-amber-400" />
+                          <span>Customer Reviews &amp; Feedback</span>
+                        </span>
+                        {pendingReviewsCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            {pendingReviewsCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    {canAccess('popularity') && (
+                      <button
+                        onClick={() => setActiveTab('popularity')}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                          activeTab === 'popularity'
+                            ? 'bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30'
+                            : 'text-orange-300 hover:text-orange-200 hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Flame className="w-3 h-3 text-orange-400" />
+                          <span>Product Popularity</span>
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Sub-menu for Orders (Section 11) */}
                 {isOrders && ordersSubMenuOpen && !sidebarCollapsed && (
@@ -590,14 +667,17 @@ export default function AdminConsolePage() {
               <div className="flex-1 overflow-y-auto p-3 space-y-1">
                 {visibleCategories.map((cat) => {
                   const Icon = cat.icon;
-                  const isActive = activeTab === cat.id;
                   const isOrders = cat.id === 'orders';
+                  const isProducts = cat.id === 'products';
+                  const isActive =
+                    activeTab === cat.id ||
+                    (isProducts && (activeTab === 'reviews' || activeTab === 'popularity'));
                   return (
                     <div key={cat.id} className="space-y-1">
                       <button
                         onClick={() => {
                           setActiveTab(cat.id);
-                          if (!isOrders) setMobileSidebarOpen(false);
+                          if (!isOrders && !isProducts) setMobileSidebarOpen(false);
                         }}
                         className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold cursor-pointer ${
                           isActive
@@ -615,6 +695,55 @@ export default function AdminConsolePage() {
                           </span>
                         )}
                       </button>
+
+                      {isProducts && (
+                        <div className="pl-6 space-y-1 border-l-2 border-slate-800 ml-4 py-1">
+                          <button
+                            onClick={() => {
+                              setActiveTab('products');
+                              setMobileSidebarOpen(false);
+                            }}
+                            className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                              activeTab === 'products'
+                                ? 'bg-emerald-500/20 text-emerald-300 font-bold'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            All Products
+                          </button>
+                          {canAccess('reviews') && (
+                            <button
+                              onClick={() => {
+                                setActiveTab('reviews');
+                                setMobileSidebarOpen(false);
+                              }}
+                              className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                                activeTab === 'reviews'
+                                  ? 'bg-emerald-500/20 text-emerald-300 font-bold'
+                                  : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              Customer Reviews &amp; Feedback
+                              {pendingReviewsCount > 0 ? ` (${pendingReviewsCount})` : ''}
+                            </button>
+                          )}
+                          {canAccess('popularity') && (
+                            <button
+                              onClick={() => {
+                                setActiveTab('popularity');
+                                setMobileSidebarOpen(false);
+                              }}
+                              className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-medium cursor-pointer ${
+                                activeTab === 'popularity'
+                                  ? 'bg-emerald-500/20 text-emerald-300 font-bold'
+                                  : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              Product Popularity
+                            </button>
+                          )}
+                        </div>
+                      )}
 
                       {isOrders && (
                         <div className="pl-6 space-y-1 border-l-2 border-slate-800 ml-4 py-1">
@@ -675,6 +804,10 @@ export default function AdminConsolePage() {
                     ? 'Orders — Payment Info'
                     : activeTab === 'orders' && ordersSubFilter !== 'all'
                     ? `Orders — ${ordersSubFilter.replace('_', ' ')}`
+                    : activeTab === 'reviews'
+                    ? 'Product Management — Customer Reviews & Feedback'
+                    : activeTab === 'popularity'
+                    ? 'Product Management — Product Popularity'
                     : activeTab.replace('_', ' ')}
                 </h1>
                 <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-full">
@@ -803,6 +936,8 @@ export default function AdminConsolePage() {
                 />
               )}
               {activeTab === 'categories' && <AdminCategoriesTab />}
+              {activeTab === 'reviews' && <AdminReviewsTab />}
+              {activeTab === 'popularity' && <AdminPopularityTab />}
               {activeTab === 'reconciliation' && <AdminReconciliationTab />}
               {activeTab === 'orders' && <AdminOrdersTab initialSubFilter={ordersSubFilter} />}
 

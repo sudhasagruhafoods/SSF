@@ -122,6 +122,9 @@ export interface DbProduct {
   status?: string;
   is_archived?: boolean;
   is_active: boolean;
+  average_rating?: number;
+  review_count?: number;
+  popularity_badge?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -151,14 +154,15 @@ export type NotificationEvent =
   | 'PAYMENT_RECEIVED'
   | 'FULLY_PAID'
   | 'PARTIALLY_PAID'
-  | 'REFUND_PROCESSED';
+  | 'REFUND_PROCESSED'
+  | 'FEEDBACK_REQUEST';
 
 export interface NotificationLogItem {
   id: string;
   order_id: string;
   order_number: string;
   customer_id?: string | null;
-  channel: 'email' | 'sms';
+  channel: 'email' | 'sms' | 'whatsapp';
   event: NotificationEvent;
   recipient: string;
   status: 'pending' | 'sent' | 'failed';
