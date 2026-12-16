@@ -4,6 +4,7 @@
 // cache-complete detection (resolves white/blank images), and transparent PNG backdrop
 // ============================================================
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { supabase, isSupabaseConfigured } from '@/services/supabase';
 
 export interface AppImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
   src?: string | null;
@@ -24,7 +25,55 @@ export interface ImageValidationResult {
 }
 
 /**
- * Validates an image file before upload (MIME, size, corrupted file, 0x0 dimension)
+ * Compresses an HTMLImageElement onto an offscreen canvas so uploaded images
+ * stay lightweight (~40–100KB) and never exceed browser localStorage or DB payload limits.
+ */
+function compressImageToDataUrl(
+  img: HTMLImageElement,
+  preferredMime: string = 'image/jpeg',
+  maxDimension: number = 960,
+  quality: number = 0.82
+): string {
+  let targetWidth = img.naturalWidth;
+  let targetHeight = img.naturalHeight;
+
+  if (targetWidth > maxDimension || targetHeight > maxDimension) {
+    if (targetWidth >= targetHeight) {
+      targetHeight = Math.round((targetHeight * maxDimension) / targetWidth);
+      targetWidth = maxDimension;
+    } else {
+      targetWidth = Math.round((targetWidth * maxDimension) / targetHeight);
+      targetHeight = maxDimension;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img.src;
+
+  // Fill white backdrop for JPEGs to avoid black background on transparent PNGs
+  const outputMime = preferredMime === 'image/png' ? 'image/webp' : 'image/jpeg';
+  if (outputMime === 'image/jpeg') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetWidth, targetHeight);
+  }
+  ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+  const compressed = canvas.toDataURL(outputMime, quality);
+  // Fallback to JPEG if browser returned PNG for unsupported webp encoder
+  if (outputMime === 'image/webp' && !compressed.startsWith('data:image/webp')) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetWidth, targetHeight);
+    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+  return compressed;
+}
+
+/**
+ * Validates and optimizes an image file before upload (MIME, size, corrupted file, 0x0 dimension)
  */
 export async function validateProductImageFile(file: File): Promise<ImageValidationResult> {
   const allowedMime = ['image/jpeg', 'image/png', 'image/webp'];
@@ -47,7 +96,7 @@ export async function validateProductImageFile(file: File): Promise<ImageValidat
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
+      const rawDataUrl = e.target?.result as string;
       const img = new Image();
       img.onload = () => {
         if (img.naturalWidth === 0 || img.naturalHeight === 0) {
@@ -56,12 +105,22 @@ export async function validateProductImageFile(file: File): Promise<ImageValidat
             error: 'Corrupted image: zero dimensions detected (0x0).',
           });
         } else {
+          let optimizedDataUrl = rawDataUrl;
+          try {
+            const compressed = compressImageToDataUrl(img, file.type);
+            if (compressed && compressed.length < rawDataUrl.length) {
+              optimizedDataUrl = compressed;
+            }
+          } catch {
+            optimizedDataUrl = rawDataUrl;
+          }
+
           resolve({
             valid: true,
             width: img.naturalWidth,
             height: img.naturalHeight,
-            dataUrl,
-            fileSize: file.size,
+            dataUrl: optimizedDataUrl,
+            fileSize: Math.round((optimizedDataUrl.length * 3) / 4),
           });
         }
       };
@@ -71,7 +130,7 @@ export async function validateProductImageFile(file: File): Promise<ImageValidat
           error: 'Image decoding failed. The image file appears to be corrupted or invalid.',
         });
       };
-      img.src = dataUrl;
+      img.src = rawDataUrl;
     };
     reader.onerror = () => {
       resolve({
@@ -81,6 +140,57 @@ export async function validateProductImageFile(file: File): Promise<ImageValidat
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Validates, optimizes, and uploads a product image to Supabase Storage (`product-images`)
+ * when available, falling back cleanly to the optimized compressed Data URL.
+ */
+export async function uploadProductImage(
+  file: File,
+  slugHint: string = 'product'
+): Promise<ImageValidationResult & { url?: string; storedInCloud?: boolean }> {
+  const validation = await validateProductImageFile(file);
+  if (!validation.valid || !validation.dataUrl) {
+    return validation;
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const cleanHint = slugHint.replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'product';
+      const ext = validation.dataUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
+      const filePath = `${cleanHint}-${Date.now()}.${ext}`;
+      const blob = await (await fetch(validation.dataUrl)).blob();
+
+      const { error: uploadErr } = await supabase.storage
+        .from('product-images')
+        .upload(filePath, blob, {
+          contentType: ext === 'webp' ? 'image/webp' : 'image/jpeg',
+          upsert: true,
+        });
+
+      if (!uploadErr) {
+        const { data: pubData } = supabase.storage
+          .from('product-images')
+          .getPublicUrl(filePath);
+        if (pubData?.publicUrl) {
+          return {
+            ...validation,
+            url: pubData.publicUrl,
+            storedInCloud: true,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn('Supabase Storage upload fallback to compressed Data URL:', err);
+    }
+  }
+
+  return {
+    ...validation,
+    url: validation.dataUrl,
+    storedInCloud: false,
+  };
 }
 
 /**
@@ -157,6 +267,10 @@ export default function AppImage({
       return;
     }
     setHasError(false);
+    if (cleanSrc.startsWith('data:')) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
 
     if (imgRef.current) {
@@ -204,7 +318,7 @@ export default function AppImage({
           className={`${className} transition-opacity duration-300 ${
             isLoading ? 'opacity-0' : 'opacity-100'
           }`}
-          loading={loading}
+          loading={cleanSrc.startsWith('data:') ? 'eager' : loading}
           onLoad={(e) => {
             const target = e.currentTarget;
             if (target.naturalWidth > 0) {

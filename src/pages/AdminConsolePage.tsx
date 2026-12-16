@@ -85,7 +85,7 @@ import { AdminSalesTab } from '@/components/admin/AdminSalesTab';
 import { AdminDashboardTab } from '@/components/admin/AdminDashboardTab';
 import AdminReviewsTab from '@/components/admin/AdminReviewsTab';
 import AdminPopularityTab from '@/components/admin/AdminPopularityTab';
-import AppImage, { validateProductImageFile, normalizeImageUrl } from '@/components/common/AppImage';
+import AppImage, { validateProductImageFile, uploadProductImage, normalizeImageUrl } from '@/components/common/AppImage';
 import { useAdminAuthStore, ROLE_DEFINITIONS, type AdminCategory, type AdminRole } from '@/hooks/useAdminAuthStore';
 import { categories, type Product, type ProductVariant, type MeasurementUnit, type PricingModel, type ProductStatus } from '@/data/products';
 import { parseWeightString } from '@/utils/productConsolidation';
@@ -2181,7 +2181,7 @@ function ProductEditorModal({
     product?.base_price_per_unit || (product?.pricing_model === 'per_unit' ? 600 : '')
   );
   const [status, setStatus] = useState<ProductStatus>(
-    product?.status || (product?.is_active ? 'active' : 'inactive')
+    product?.status || (product ? (product.is_active ? 'active' : 'inactive') : 'active')
   );
   const [minOrderQty, setMinOrderQty] = useState<number>(product?.min_order_qty || 1);
   const [maxOrderQty, setMaxOrderQty] = useState<number>(product?.max_order_qty || 50);
@@ -2291,6 +2291,10 @@ function ProductEditorModal({
 
     const totalStock = variants.reduce((sum, v) => sum + (v.stock || 0), 0);
     const resolvedStatus = status || (totalStock === 0 ? 'out_of_stock' : isActive ? 'active' : 'inactive');
+    const isVisibleActive =
+      resolvedStatus === 'active' ||
+      resolvedStatus === 'low_stock' ||
+      resolvedStatus === 'out_of_stock';
 
     onSave({
       name_en: nameEn.trim(),
@@ -2312,11 +2316,11 @@ function ProductEditorModal({
       qty_step: qtyStep,
       low_stock_threshold: lowStockThreshold,
       status: resolvedStatus,
-      is_active: resolvedStatus === 'active' || resolvedStatus === 'low_stock',
+      is_active: isVisibleActive,
       is_archived: resolvedStatus === 'archived',
       is_demo: false,
-      rating: product?.rating || 4.8,
-      reviewCount: product?.reviewCount || 1,
+      rating: product?.rating ?? 0,
+      reviewCount: product?.reviewCount ?? 0,
     });
   };
 
@@ -2481,15 +2485,21 @@ function ProductEditorModal({
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (!file) return;
-                      const result = await validateProductImageFile(file);
+                      const result = await uploadProductImage(file, slug || nameEn || 'product');
                       if (!result.valid) {
                         toast.error(result.error || 'Invalid image file');
                         return;
                       }
-                      if (result.dataUrl) {
-                        setImageUrl(result.dataUrl);
-                        toast.success(`Image validated (${result.width}×${result.height}px, ${Math.round((result.fileSize || 0) / 1024)}KB)`);
+                      const finalUrl = result.url || result.dataUrl;
+                      if (finalUrl) {
+                        setImageUrl(finalUrl);
+                        toast.success(
+                          `Image ready (${result.width}×${result.height}px, ${Math.round(
+                            (result.fileSize || 0) / 1024
+                          )}KB${result.storedInCloud ? ' • Cloud Storage' : ' • Optimized'})`
+                        );
                       }
+                      e.target.value = '';
                     }}
                   />
                 </label>

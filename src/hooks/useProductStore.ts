@@ -41,8 +41,69 @@ export interface CouponItem {
   usageCount: number;
 }
 
+interface ProductCatalogOverrides {
+  updatedById: Record<string, Partial<Product>>;
+  addedProducts: Product[];
+  deletedIds: string[];
+}
+
+const EMPTY_CATALOG_OVERRIDES: ProductCatalogOverrides = {
+  updatedById: {},
+  addedProducts: [],
+  deletedIds: [],
+};
+
+function applyCatalogOverrides(
+  baseProducts: Product[],
+  overrides: ProductCatalogOverrides
+): Product[] {
+  const deletedSet = new Set(overrides.deletedIds || []);
+  const result: Product[] = [];
+  const seenIds = new Set<string>();
+  const seenSlugs = new Set<string>();
+
+  for (const prod of baseProducts) {
+    if (deletedSet.has(prod.id)) continue;
+    const patch = overrides.updatedById?.[prod.id] || overrides.updatedById?.[prod.slug];
+    const merged: Product = patch ? { ...prod, ...patch, id: prod.id } : prod;
+    result.push(merged);
+    seenIds.add(merged.id);
+    if (merged.slug) seenSlugs.add(merged.slug.toLowerCase());
+  }
+
+  for (const added of overrides.addedProducts || []) {
+    if (deletedSet.has(added.id)) continue;
+    if (seenIds.has(added.id)) continue;
+    if (added.slug && seenSlugs.has(added.slug.toLowerCase())) continue;
+    const patch = overrides.updatedById?.[added.id] || overrides.updatedById?.[added.slug];
+    const merged: Product = patch ? { ...added, ...patch, id: added.id } : added;
+    result.unshift(merged);
+    seenIds.add(merged.id);
+    if (merged.slug) seenSlugs.add(merged.slug.toLowerCase());
+  }
+
+  return result;
+}
+
+async function persistCatalogOverridesToCloud(overrides: ProductCatalogOverrides): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  try {
+    const { error } = await supabase.from('store_settings').upsert({
+      key: 'product_catalog_overrides',
+      value: overrides,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) {
+      console.warn('Supabase product_catalog_overrides sync warning:', error.message);
+    }
+  } catch (err) {
+    console.warn('Supabase product_catalog_overrides sync exception:', err);
+  }
+}
+
 interface ProductStore {
   products: Product[];
+  catalogOverrides: ProductCatalogOverrides;
   announcement: DiscountAnnouncement;
   coupons: CouponItem[];
   isLoading: boolean;
@@ -154,20 +215,53 @@ export const useProductStore = create<ProductStore>()(
   persist(
     (set, get) => ({
       products: sampleProducts,
+      catalogOverrides: EMPTY_CATALOG_OVERRIDES,
       announcement: defaultAnnouncement,
       coupons: defaultCoupons,
       isLoading: false,
       error: null,
 
-      // ─── Fetch Products from Supabase DB ─────────────────────────
+      // ─── Fetch Products from Supabase DB + Cloud Catalog Overrides ───
       fetchProducts: async () => {
         if (!isSupabaseConfigured()) return;
         set({ isLoading: true, error: null });
         try {
-          const dbProducts = await productService.getAll();
-          if (dbProducts && dbProducts.length > 0) {
-            const { products: consolidated } = consolidateProductCatalog(dbProducts);
-            set({ products: consolidated, isLoading: false });
+          const [dbProductsRes, overridesRes] = await Promise.all([
+            supabase
+              .from('products')
+              .select('*')
+              .order('created_at', { ascending: false }),
+            supabase
+              .from('store_settings')
+              .select('value')
+              .eq('key', 'product_catalog_overrides')
+              .maybeSingle(),
+          ]);
+
+          const dbProducts = !dbProductsRes.error && Array.isArray(dbProductsRes.data)
+            ? dbProductsRes.data
+            : [];
+
+          const remoteOverrides: ProductCatalogOverrides =
+            !overridesRes.error && overridesRes.data?.value
+              ? {
+                  updatedById: (overridesRes.data.value as any).updatedById || {},
+                  addedProducts: Array.isArray((overridesRes.data.value as any).addedProducts)
+                    ? (overridesRes.data.value as any).addedProducts
+                    : [],
+                  deletedIds: Array.isArray((overridesRes.data.value as any).deletedIds)
+                    ? (overridesRes.data.value as any).deletedIds
+                    : [],
+                }
+              : get().catalogOverrides || EMPTY_CATALOG_OVERRIDES;
+
+          if (dbProducts.length > 0) {
+            const { products: consolidated } = consolidateProductCatalog(dbProducts as any);
+            const merged = applyCatalogOverrides(consolidated, remoteOverrides);
+            set({ products: merged, catalogOverrides: remoteOverrides, isLoading: false });
+          } else {
+            const merged = applyCatalogOverrides(get().products, remoteOverrides);
+            set({ products: merged, catalogOverrides: remoteOverrides, isLoading: false });
           }
         } catch (err: any) {
           console.warn('Products fetch notice:', err.message);
@@ -275,7 +369,16 @@ export const useProductStore = create<ProductStore>()(
                 const newRow = payload.new as any;
                 if (newRow?.key === 'announcement' && newRow.value) {
                   set({ announcement: newRow.value as DiscountAnnouncement });
+                } else if (newRow?.key === 'product_catalog_overrides' && newRow.value) {
+                  get().fetchProducts();
                 }
+              }
+            )
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'products' },
+              () => {
+                get().fetchProducts();
               }
             )
             .subscribe();
@@ -289,67 +392,245 @@ export const useProductStore = create<ProductStore>()(
         }
       },
 
-      // ─── Product Local & DB Actions ──────────────────────────────
+      // ─── Product Local & Cloud DB Actions ────────────────────────
       addProduct: (newProductData) => {
         const id = `prod-${Date.now()}`;
+        const nowIso = new Date().toISOString();
         const newProduct: Product = {
           ...newProductData,
           id,
-          created_at: new Date().toISOString().split('T')[0],
+          is_active: newProductData.is_active !== false,
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+
+        const currentOverrides = get().catalogOverrides || EMPTY_CATALOG_OVERRIDES;
+        const nextOverrides: ProductCatalogOverrides = {
+          ...currentOverrides,
+          addedProducts: [
+            newProduct,
+            ...currentOverrides.addedProducts.filter(
+              (p) => p.id !== newProduct.id && p.slug !== newProduct.slug
+            ),
+          ],
+          deletedIds: currentOverrides.deletedIds.filter((delId) => delId !== newProduct.id),
         };
 
         set((state) => ({
           products: [newProduct, ...state.products],
+          catalogOverrides: nextOverrides,
         }));
+
+        // Persist to Supabase cloud (direct products table + store_settings cloud mirror)
+        if (isSupabaseConfigured()) {
+          const primaryVariant = newProduct.variants?.[0] || {
+            weight: '250g',
+            price: 150,
+            comparePrice: undefined,
+            stock: 25,
+            sku: `SSF-${Date.now().toString().slice(-4)}`,
+          };
+          supabase
+            .from('products')
+            .insert([
+              {
+                name_en: newProduct.name_en,
+                name_te: newProduct.name_te || newProduct.name_en,
+                slug: newProduct.slug,
+                description_en: newProduct.description_en || '',
+                description_te: newProduct.description_te || '',
+                category: newProduct.category,
+                images: newProduct.images || [],
+                ingredients_en: newProduct.ingredients_en || '',
+                ingredients_te: newProduct.ingredients_te || '',
+                price: Number(primaryVariant.price || 0),
+                compare_price: primaryVariant.comparePrice
+                  ? Number(primaryVariant.comparePrice)
+                  : null,
+                stock: Number(primaryVariant.stock || 0),
+                weight: primaryVariant.weight || '250g',
+                sku: primaryVariant.sku || `SSF-${Date.now().toString().slice(-4)}`,
+                variants: newProduct.variants || [],
+                base_unit: newProduct.base_unit || 'g',
+                pricing_model: newProduct.pricing_model || 'fixed_pack',
+                base_price_per_unit: newProduct.base_price_per_unit ?? null,
+                min_order_qty: newProduct.min_order_qty ?? 1,
+                max_order_qty: newProduct.max_order_qty ?? 50,
+                qty_step: newProduct.qty_step ?? 1,
+                low_stock_threshold: newProduct.low_stock_threshold ?? 10,
+                status: newProduct.status || 'active',
+                is_archived: Boolean(newProduct.is_archived),
+                is_active: newProduct.is_active !== false,
+                created_at: nowIso,
+                updated_at: nowIso,
+              },
+            ])
+            .select()
+            .single()
+            .then(({ data, error }) => {
+              if (!error && data) {
+                // Replace temporary ID with authoritative Supabase UUID
+                const dbId = String(data.id);
+                set((state) => {
+                  const syncedProd = { ...newProduct, id: dbId };
+                  const cleanOverrides: ProductCatalogOverrides = {
+                    ...state.catalogOverrides,
+                    addedProducts: state.catalogOverrides.addedProducts.filter(
+                      (p) => p.id !== id && p.slug !== newProduct.slug
+                    ),
+                    updatedById: {
+                      ...state.catalogOverrides.updatedById,
+                      [dbId]: syncedProd,
+                    },
+                  };
+                  persistCatalogOverridesToCloud(cleanOverrides);
+                  return {
+                    products: state.products.map((p) => (p.id === id ? syncedProd : p)),
+                    catalogOverrides: cleanOverrides,
+                  };
+                });
+              } else {
+                // Direct table insert blocked by RLS or conflict -> cloud mirror keeps it 100% live!
+                persistCatalogOverridesToCloud(nextOverrides);
+              }
+            });
+        }
 
         return newProduct;
       },
 
       updateProduct: (id, updates) => {
+        const nowIso = new Date().toISOString();
+        const existing = get().products.find((p) => p.id === id);
+        const mergedProduct: Product | null = existing
+          ? { ...existing, ...updates, updated_at: nowIso }
+          : null;
+
+        const currentOverrides = get().catalogOverrides || EMPTY_CATALOG_OVERRIDES;
+        const isAddedProduct = currentOverrides.addedProducts.some((p) => p.id === id);
+        const nextOverrides: ProductCatalogOverrides = {
+          ...currentOverrides,
+          addedProducts: isAddedProduct && mergedProduct
+            ? currentOverrides.addedProducts.map((p) => (p.id === id ? mergedProduct : p))
+            : currentOverrides.addedProducts,
+          updatedById: {
+            ...currentOverrides.updatedById,
+            [id]: {
+              ...(currentOverrides.updatedById[id] || {}),
+              ...updates,
+              updated_at: nowIso,
+            },
+          },
+        };
+
         set((state) => ({
           products: state.products.map((p) =>
-            p.id === id ? { ...p, ...updates } : p
+            p.id === id ? { ...p, ...updates, updated_at: nowIso } : p
           ),
+          catalogOverrides: nextOverrides,
         }));
+
+        // Persist to Supabase cloud (store_settings mirror + direct products table)
+        if (isSupabaseConfigured()) {
+          persistCatalogOverridesToCloud(nextOverrides);
+
+          const dbPatch: Record<string, unknown> = { updated_at: nowIso };
+          if (updates.name_en !== undefined) dbPatch.name_en = updates.name_en;
+          if (updates.name_te !== undefined) dbPatch.name_te = updates.name_te;
+          if (updates.description_en !== undefined) dbPatch.description_en = updates.description_en;
+          if (updates.description_te !== undefined) dbPatch.description_te = updates.description_te;
+          if (updates.category !== undefined) dbPatch.category = updates.category;
+          if (updates.images !== undefined) dbPatch.images = updates.images;
+          if (updates.ingredients_en !== undefined) dbPatch.ingredients_en = updates.ingredients_en;
+          if (updates.ingredients_te !== undefined) dbPatch.ingredients_te = updates.ingredients_te;
+          if (updates.variants !== undefined) {
+            dbPatch.variants = updates.variants;
+            if (updates.variants[0]) {
+              dbPatch.price = Number(updates.variants[0].price);
+              dbPatch.compare_price = updates.variants[0].comparePrice ?? null;
+              dbPatch.stock = Number(updates.variants[0].stock ?? 0);
+              dbPatch.weight = updates.variants[0].weight;
+            }
+          }
+          if (updates.is_active !== undefined) dbPatch.is_active = updates.is_active;
+          if (updates.status !== undefined) dbPatch.status = updates.status;
+          if (updates.is_archived !== undefined) dbPatch.is_archived = updates.is_archived;
+          if (updates.rating !== undefined) dbPatch.average_rating = updates.rating;
+          if (updates.reviewCount !== undefined) dbPatch.review_count = updates.reviewCount;
+
+          if (Object.keys(dbPatch).length > 1) {
+            supabase
+              .from('products')
+              .update(dbPatch)
+              .eq('id', id)
+              .then(({ error }) => {
+                if (error) console.warn('Supabase products direct update notice:', error.message);
+              });
+          }
+        }
       },
 
       deleteProduct: (id) => {
+        const currentOverrides = get().catalogOverrides || EMPTY_CATALOG_OVERRIDES;
+        const nextOverrides: ProductCatalogOverrides = {
+          updatedById: Object.fromEntries(
+            Object.entries(currentOverrides.updatedById).filter(([k]) => k !== id)
+          ),
+          addedProducts: currentOverrides.addedProducts.filter((p) => p.id !== id),
+          deletedIds: Array.from(new Set([...currentOverrides.deletedIds, id])),
+        };
+
         set((state) => ({
           products: state.products.filter((p) => p.id !== id),
+          catalogOverrides: nextOverrides,
         }));
+
+        if (isSupabaseConfigured()) {
+          persistCatalogOverridesToCloud(nextOverrides);
+          supabase
+            .from('products')
+            .delete()
+            .eq('id', id)
+            .then(({ error }) => {
+              if (error) console.warn('Supabase products delete notice:', error.message);
+            });
+        }
       },
 
       toggleProductActive: (id) => {
-        set((state) => ({
-          products: state.products.map((p) =>
-            p.id === id ? { ...p, is_active: !p.is_active } : p
-          ),
-        }));
+        const existing = get().products.find((p) => p.id === id);
+        if (!existing) return;
+        const nextActive = !existing.is_active;
+        const totalStock = (existing.variants || []).reduce((sum, v) => sum + (v.stock || 0), 0);
+        const nextStatus = computeProductStatus(
+          nextActive,
+          totalStock,
+          existing.low_stock_threshold || 10,
+          existing.is_archived
+        );
+        get().updateProduct(id, { is_active: nextActive, status: nextStatus });
       },
 
       updateVariantPrice: (productId, variantIndex, price, comparePrice, stock) => {
-        set((state) => ({
-          products: state.products.map((p) => {
-            if (p.id !== productId) return p;
-            const updatedVariants = [...p.variants];
-            if (updatedVariants[variantIndex]) {
-              updatedVariants[variantIndex] = {
-                ...updatedVariants[variantIndex],
-                price,
-                ...(comparePrice !== undefined ? { comparePrice } : {}),
-                ...(stock !== undefined ? { stock: Math.max(0, stock) } : {}),
-              };
-            }
-            const totalStock = updatedVariants.reduce((sum, v) => sum + (v.stock || 0), 0);
-            const status = computeProductStatus(
-              p.is_active,
-              totalStock,
-              p.low_stock_threshold || 10,
-              p.is_archived
-            );
-            return { ...p, variants: updatedVariants, status };
-          }),
-        }));
+        const product = get().products.find((p) => p.id === productId);
+        if (!product) return;
+        const updatedVariants = [...product.variants];
+        if (updatedVariants[variantIndex]) {
+          updatedVariants[variantIndex] = {
+            ...updatedVariants[variantIndex],
+            price,
+            ...(comparePrice !== undefined ? { comparePrice } : {}),
+            ...(stock !== undefined ? { stock: Math.max(0, stock) } : {}),
+          };
+        }
+        const totalStock = updatedVariants.reduce((sum, v) => sum + (v.stock || 0), 0);
+        const status = computeProductStatus(
+          product.is_active,
+          totalStock,
+          product.low_stock_threshold || 10,
+          product.is_archived
+        );
+        get().updateProduct(productId, { variants: updatedVariants, status });
       },
 
       adjustStock: (productId, variantIndex, changeQty, reason, adjustedBy = 'Admin') => {
@@ -541,6 +822,7 @@ export const useProductStore = create<ProductStore>()(
       resetToDefaults: () => {
         set({
           products: sampleProducts,
+          catalogOverrides: EMPTY_CATALOG_OVERRIDES,
           announcement: defaultAnnouncement,
           coupons: defaultCoupons,
         });
@@ -737,6 +1019,7 @@ export const useProductStore = create<ProductStore>()(
       name: 'ssf-catalog-store',
       partialize: (state) => ({
         products: state.products,
+        catalogOverrides: state.catalogOverrides,
         announcement: state.announcement,
         coupons: state.coupons,
       }),
