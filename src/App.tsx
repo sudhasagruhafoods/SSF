@@ -67,12 +67,28 @@ function AppLayout({ children }: { children: React.ReactNode }) {
     const unsubAbout = subscribeToAboutRealtime();
     const unsubUsers = subscribeToUsersRealtime();
 
+    // Cross-tab & tab-focus sync so approving a review in Admin Console immediately updates HomePage/ProductsPage
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === 'ssf-reviews-popularity-store') {
+        useReviewStore.persist.rehydrate();
+      }
+    };
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        fetchReviewsAndFeedback();
+      }
+    };
+    window.addEventListener('storage', handleStorageSync);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+
     return () => {
       unsubCatalog();
       unsubReviews();
       unsubSettings();
       unsubAbout();
       unsubUsers();
+      window.removeEventListener('storage', handleStorageSync);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     };
   }, [
     fetchProducts,

@@ -29,7 +29,11 @@ export default function ProductDetailPage() {
   const { addItem } = useCartStore();
 
   const product = products.find((p) => p.slug === slug || p.id === slug);
-  const { popularity, ratingSummary } = useProductLiveMetrics(product?.id || '', product?.slug);
+  const { popularity, ratingSummary } = useProductLiveMetrics(
+    product?.id || '',
+    product?.slug,
+    product?.name_en
+  );
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [selectedImage, setSelectedImage] = useState(0);

@@ -33,7 +33,11 @@ export function useAllProductsPopularity(): Record<string, ProductPopularityMetr
   );
 }
 
-export function useProductLiveMetrics(productId: string, productSlug?: string): {
+export function useProductLiveMetrics(
+  productId: string,
+  productSlug?: string,
+  productName?: string
+): {
   popularity: ProductPopularityMetrics | undefined;
   ratingSummary: ProductRatingSummary;
 } {
@@ -41,8 +45,8 @@ export function useProductLiveMetrics(productId: string, productSlug?: string): 
   const reviews = useReviewStore((s) => s.reviews);
 
   const ratingSummary = useMemo(
-    () => calculateProductRatingSummary(reviews, productId, productSlug),
-    [reviews, productId, productSlug]
+    () => calculateProductRatingSummary(reviews, productId, productSlug, productName),
+    [reviews, productId, productSlug, productName]
   );
 
   return {

@@ -406,13 +406,20 @@ export function validateFeedbackToken(
 export function calculateProductRatingSummary(
   allReviews: ProductReview[],
   productId: string,
-  productSlug?: string
+  productSlug?: string,
+  productName?: string
 ): ProductRatingSummary {
-  const productReviews = allReviews.filter(
-    (r) =>
-      r.productId === productId ||
-      (productSlug && (r.productSlug === productSlug || r.productId === productSlug))
-  );
+  const normSlug = (productSlug || '').trim().toLowerCase();
+  const normName = (productName || '').trim().toLowerCase();
+
+  const productReviews = allReviews.filter((r) => {
+    if (r.productId === productId) return true;
+    const revSlug = (r.productSlug || '').trim().toLowerCase();
+    const revIdLower = (r.productId || '').trim().toLowerCase();
+    if (normSlug && (revSlug === normSlug || revIdLower === normSlug)) return true;
+    if (normName && (r.productName || '').trim().toLowerCase() === normName) return true;
+    return false;
+  });
 
   const approved = productReviews.filter((r) => r.reviewStatus === 'approved');
   const distribution: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };

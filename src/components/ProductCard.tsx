@@ -23,7 +23,11 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const { addItem } = useCartStore();
   const { language } = useLanguageStore();
-  const { popularity, ratingSummary } = useProductLiveMetrics(product.id, product.slug);
+  const { popularity, ratingSummary } = useProductLiveMetrics(
+    product.id,
+    product.slug,
+    product.name_en
+  );
   const t = translations[language];
 
   const selectedVariant = product.variants[selectedVariantIdx] || product.variants[0];
@@ -109,8 +113,18 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
           {/* Dynamic Rating & Review Count (Approved Reviews Only) */}
           <div className="mb-3 min-h-[20px]">
             <StarRatingDisplay
-              rating={ratingSummary.averageRating}
-              reviewCount={ratingSummary.totalApprovedReviews}
+              rating={
+                ratingSummary.totalApprovedReviews > 0
+                  ? ratingSummary.averageRating
+                  : Number(product.reviewCount || 0) > 0
+                  ? Number(product.rating || 0)
+                  : 0
+              }
+              reviewCount={
+                ratingSummary.totalApprovedReviews > 0
+                  ? ratingSummary.totalApprovedReviews
+                  : Number(product.reviewCount || 0)
+              }
               size="sm"
               emptyText="No reviews yet"
             />

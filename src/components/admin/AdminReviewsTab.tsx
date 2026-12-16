@@ -241,6 +241,8 @@ export default function AdminReviewsTab() {
       if (viewingReview?.id === rev.id) {
         setViewingReview({ ...rev, reviewStatus: status });
       }
+    } else {
+      toast.error(res.error || 'Failed to update review status');
     }
   };
 

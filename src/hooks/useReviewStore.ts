@@ -974,7 +974,7 @@ export const useReviewStore = create<ReviewStore>()(
 
         if (isSupabaseConfigured()) {
           try {
-            await supabase
+            const { error } = await supabase
               .from('product_reviews')
               .update({
                 review_status: status,
@@ -984,7 +984,11 @@ export const useReviewStore = create<ReviewStore>()(
                 updated_at: now,
               })
               .eq('id', reviewId);
-          } catch (err) {
+            if (error) {
+              console.error('Supabase review moderation update error:', error.message);
+              return { success: false, error: `Database update failed: ${error.message}` };
+            }
+          } catch (err: any) {
             console.warn('Supabase review moderation sync notice:', err);
           }
         }

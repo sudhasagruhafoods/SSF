@@ -63,8 +63,8 @@ export default function ProductReviewsSection({ product }: ProductReviewsSection
 
   // Dynamic rating summary strictly from APPROVED reviews
   const summary = useMemo(
-    () => calculateProductRatingSummary(reviews, product.id, product.slug),
-    [reviews, product.id, product.slug]
+    () => calculateProductRatingSummary(reviews, product.id, product.slug, product.name_en),
+    [reviews, product.id, product.slug, product.name_en]
   );
 
   // Eligible orders for the currently logged-in customer (for quick selection)
@@ -100,13 +100,17 @@ export default function ProductReviewsSection({ product }: ProductReviewsSection
 
   // Publicly visible approved reviews with sorting & filters
   const displayedReviews = useMemo(() => {
-    let list = reviews.filter(
-      (r) =>
-        r.reviewStatus === 'approved' &&
-        (r.productId === product.id ||
-          r.productSlug === product.slug ||
-          r.productId === product.slug)
-    );
+    const normSlug = (product.slug || '').trim().toLowerCase();
+    const normName = (product.name_en || '').trim().toLowerCase();
+    let list = reviews.filter((r) => {
+      if (r.reviewStatus !== 'approved') return false;
+      if (r.productId === product.id) return true;
+      const revSlug = (r.productSlug || '').trim().toLowerCase();
+      const revIdLower = (r.productId || '').trim().toLowerCase();
+      if (normSlug && (revSlug === normSlug || revIdLower === normSlug)) return true;
+      if (normName && (r.productName || '').trim().toLowerCase() === normName) return true;
+      return false;
+    });
 
     if (starFilter !== 'all') {
       list = list.filter((r) => r.rating === starFilter);

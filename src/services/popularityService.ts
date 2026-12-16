@@ -261,7 +261,7 @@ export function computeAllProductPopularity(
     const uniqueCustomersCount = bucket.customers.size;
     const totalRevenue = Math.round(bucket.totalRevenue * 100) / 100;
 
-    const ratingSummary = calculateProductRatingSummary(reviews, p.id, p.slug);
+    const ratingSummary = calculateProductRatingSummary(reviews, p.id, p.slug, p.name_en);
     const averageRating = ratingSummary.averageRating;
     const totalApprovedReviews = ratingSummary.totalApprovedReviews;
 

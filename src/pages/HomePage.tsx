@@ -26,19 +26,19 @@ export default function HomePage() {
   const popularityMap = useAllProductsPopularity();
   const t = translations[language];
   const activeProducts = products.filter((p) => p.is_active);
-  const dynamicallyBadged = activeProducts.filter(
-    (p) => (popularityMap[p.id]?.activeBadges?.length || 0) > 0
-  );
-  const featuredProducts =
-    dynamicallyBadged.length > 0
-      ? dynamicallyBadged
-          .sort(
-            (a, b) =>
-              (popularityMap[b.id]?.popularityScore ?? 0) -
-              (popularityMap[a.id]?.popularityScore ?? 0)
-          )
-          .slice(0, 4)
-      : activeProducts.slice(0, 4);
+  const featuredProducts = [...activeProducts]
+    .sort((a, b) => {
+      const mA = popularityMap[a.id];
+      const mB = popularityMap[b.id];
+      const badgeDiff = (mB?.activeBadges?.length || 0) - (mA?.activeBadges?.length || 0);
+      if (badgeDiff !== 0) return badgeDiff;
+      const reviewDiff = (mB?.totalApprovedReviews || 0) - (mA?.totalApprovedReviews || 0);
+      if (reviewDiff !== 0) return reviewDiff;
+      const popDiff = (mB?.popularityScore || 0) - (mA?.popularityScore || 0);
+      if (popDiff !== 0) return popDiff;
+      return (mB?.averageRating || 0) - (mA?.averageRating || 0);
+    })
+    .slice(0, 4);
 
   const trustBadges = [
     { icon: Leaf, label: '100% Natural', subLabel: 'No preservatives', color: 'text-green-600' },

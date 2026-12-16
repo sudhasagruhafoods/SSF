@@ -821,6 +821,16 @@ export default function AdminConsolePage() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            {pendingReviewsCount > 0 && canAccess('reviews') && (
+              <button
+                onClick={() => setActiveTab('reviews')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-bold border border-amber-500/40 transition-colors cursor-pointer"
+                title="Pending customer reviews awaiting approval"
+              >
+                <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                <span>{pendingReviewsCount} Pending Review{pendingReviewsCount > 1 ? 's' : ''}</span>
+              </button>
+            )}
 
             <Link
               to="/"

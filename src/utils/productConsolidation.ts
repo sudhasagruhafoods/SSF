@@ -279,8 +279,18 @@ export function consolidateProductCatalog(
       is_active: isAnyActive,
       is_demo: 'is_demo' in primaryItem ? Boolean(primaryItem.is_demo) : false,
       badge: 'badge' in primaryItem ? (primaryItem as any).badge : undefined,
-      rating: 'rating' in primaryItem ? (primaryItem as any).rating : 4.8,
-      reviewCount: 'reviewCount' in primaryItem ? (primaryItem as any).reviewCount : 50,
+      rating:
+        'average_rating' in primaryItem && primaryItem.average_rating !== undefined
+          ? Number(primaryItem.average_rating)
+          : 'rating' in primaryItem && (primaryItem as any).rating !== undefined
+          ? Number((primaryItem as any).rating)
+          : 0,
+      reviewCount:
+        'review_count' in primaryItem && primaryItem.review_count !== undefined
+          ? Number(primaryItem.review_count)
+          : 'reviewCount' in primaryItem && (primaryItem as any).reviewCount !== undefined
+          ? Number((primaryItem as any).reviewCount)
+          : 0,
       created_at: primaryItem.created_at || new Date().toISOString(),
     };
 
